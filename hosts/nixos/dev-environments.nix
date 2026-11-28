@@ -10,7 +10,7 @@
   python.enable = true;
   rust.enable = true;
   node.enable = true;
-  java.enable = false;
+  java.enable = true;
   clang.enable = false;
   go.enable = false;
   fullstack.enable = false;

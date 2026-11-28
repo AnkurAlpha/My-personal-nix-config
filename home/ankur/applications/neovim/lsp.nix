@@ -9,6 +9,7 @@
     cssls.enable = true;
     html.enable = true;
     jsonls.enable = true;
+    jdtls.enable = true;
   };
   extraConfigLua = ''
     vim.diagnostic.config({

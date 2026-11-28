@@ -99,7 +99,10 @@ in
 
     notify = {
       enable = true;
-      callSetup = false;
+      callSetup = true;
+      settings = {
+          top_down = false;
+      };
     };
 
     # Preserve custom autotag options; configured once in Lua below.
