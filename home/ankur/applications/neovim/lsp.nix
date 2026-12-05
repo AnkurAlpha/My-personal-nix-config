@@ -3,13 +3,33 @@
   lsp.servers = {
     lua_ls.enable = true;
     clangd.enable = true;
-    pylsp.enable = true;
+    # BasedPyright handles Python completion/type analysis; Ruff handles live lint.
+    basedpyright = {
+      enable = true;
+      config.settings.basedpyright = {
+        disableOrganizeImports = true;
+        analysis = {
+          typeCheckingMode = "basic";
+          diagnosticMode = "openFilesOnly";
+        };
+      };
+    };
+    ruff.enable = true;
     bashls.enable = true;
     ts_ls.enable = true;
     cssls.enable = true;
     html.enable = true;
     jsonls.enable = true;
     jdtls.enable = true;
+    nixd.enable = true;
+    fish_lsp.enable = true;
+    yamlls.enable = true;
+    marksman.enable = true;
+    rust_analyzer = {
+      enable = true;
+      # Prefer the project's pinned toolchain when supplied by nix develop.
+      packageFallback = true;
+    };
   };
 
   # Nixvim installs the declared tools from the locked Nixpkgs input.
@@ -51,15 +71,16 @@
   };
 
   # External lint diagnostics complement the existing LSP diagnostics.
-  # Keep linting on save; Rust's project-wide Clippy runs in its dev shell.
+  # Lint on opening/saving, not every keystroke (especially Java and C/C++).
+  # Python uses Ruff's native live LSP instead of duplicate nvim-lint diagnostics.
+  # Rust's project-wide checks use the project toolchain from its dev shell.
   plugins.lint = {
     enable = true;
     autoInstall.enable = true;
-    autoCmd.event = "BufWritePost";
+    autoCmd.event = [ "BufReadPost" "BufWritePost" ];
     lintersByFt = {
       c = [ "cppcheck" ];
       cpp = [ "cppcheck" ];
-      python = [ "ruff" ];
       java = [ "checkstyle" ];
       lua = [ "luacheck" ];
       sh = [ "shellcheck" ];
@@ -83,6 +104,21 @@
     vim.diagnostic.config({
       float = { focusable = false, style = "minimal", border = "rounded", source = "always" },
       severity_sort = true,
+      virtual_text = { spacing = 2, source = "if_many" },
+      underline = true,
+      signs = true,
+      update_in_insert = true,
+    })
+
+    -- Let BasedPyright provide Python hover documentation, not Ruff.
+    vim.api.nvim_create_autocmd("LspAttach", {
+      group = vim.api.nvim_create_augroup("AnkurLspDiagnostics", { clear = true }),
+      callback = function(event)
+        local client = vim.lsp.get_client_by_id(event.data.client_id)
+        if client and client.name == "ruff" then
+          client.server_capabilities.hoverProvider = false
+        end
+      end,
     })
   '';
 }
