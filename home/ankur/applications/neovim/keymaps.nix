@@ -1,5 +1,11 @@
-{ ... }: {
-# Most keymaps from Garuda's lua/Ankur/remap.lua, represented as native Nix lists.
+{ lib, pkgs, ... }: {
+  # All active mappings from Garuda's lua/Ankur/remap.lua. FIMLoom's two
+  # mappings are registered conditionally in default.nix with the plugin.
+  # Dependencies for the legacy shortcuts, installed by Nix (not Lazy/Mason).
+  plugins.markdown-preview.enable = true;
+  extraPlugins = [ pkgs.vimPlugins.cellular-automaton-nvim ];
+  extraPackages = with pkgs; [ tmux zellij wl-clipboard xdg-utils coreutils ];
+
     keymaps = [
   { mode = "n"; key = "<leader>mm"; action = "<cmd>Neominimap Toggle<CR>"; options.desc = "Toggle minimap"; }
   { mode = "n"; key = "<leader>mo"; action = "<cmd>Neominimap Enable<CR>"; options.desc = "Open minimap"; }
@@ -24,7 +30,7 @@
     { mode = "n"; key = "<C-s>"; action = "<cmd>vsplit<CR><C-w>w"; }
     { mode = "n"; key = "<C-n>"; action = "<cmd>split<CR><C-w>w"; }
     { mode = "n"; key = "<C-h>"; action = "<cmd>nohlsearch<CR>"; }
-    { mode = "n"; key = "<leader>f"; action = "<cmd>lua vim.lsp.buf.format()<CR>"; }
+    { mode = "n"; key = "<leader>f"; action = "<cmd>lua require('conform').format({ async = true, lsp_format = 'fallback' })<CR>"; options.desc = "Format buffer with Conform or LSP"; }
     { mode = "n"; key = "<leader>lf"; action = "<cmd>Lspsaga finder<CR>"; }
     { mode = "n"; key = "<leader>lo"; action = "<cmd>Lspsaga outline<CR>"; }
     { mode = "n"; key = "<leader>la"; action = "<cmd>Lspsaga code_action<CR>"; }
@@ -45,8 +51,42 @@
     { mode = [ "n" "v" ]; key = "<leader>d"; action = ''"_d''; }
     { mode = "i"; key = "<C-c>"; action = "<Esc>"; }
     { mode = "n"; key = "Q"; action = "<Nop>"; }
-    { mode = "n"; key = "<leader>x"; action = "<cmd>!chmod +x %<CR>"; }
+    { mode = "n"; key = "<leader>x"; action = "<cmd>!chmod +x %<CR>"; options.silent = true; }
     { mode = "n"; key = "<leader>mr"; action = "<cmd>CellularAutomaton make_it_rain<CR>"; }
     { mode = "n"; key = "<leader>mp"; action = "<cmd>MarkdownPreviewToggle<CR>"; }
+
+    { mode = "n"; key = "<leader>mP"; action = "<cmd>MarkdownPreviewStop<CR>"; options.desc = "Stop browser Markdown preview"; }
+    { mode = "n"; key = "<M-H>"; action = "<cmd>copen<CR>"; options.desc = "Open quickfix list"; }
+    { mode = "n"; key = "<M-N>"; action = "<cmd>cnext<CR>"; options.desc = "Next quickfix item"; }
+    { mode = "n"; key = "<M-P>"; action = "<cmd>cprev<CR>"; options.desc = "Previous quickfix item"; }
+    { mode = "n"; key = "<M-C>"; action = "<cmd>cclose<CR>"; options.desc = "Close quickfix list"; }
+    { mode = "n"; key = "<leader>s"; action = '':%s/\<<C-r><C-w>\>/<C-r><C-w>/gI<Left><Left><Left>''; options.desc = "Replace word under cursor in buffer"; }
+    {
+      mode = "n";
+      key = "<C-f>";
+      options = { silent = true; desc = "Open terminal session manager"; };
+      action = lib.nixvim.mkRaw ''
+        function()
+          local cmd
+          if vim.env.TMUX and vim.env.TMUX ~= "" then
+            if vim.fn.executable("tmux-sessionizer") == 1 then
+              cmd = { "tmux", "new-window", "tmux-sessionizer" }
+            else
+              cmd = { "tmux", "choose-tree", "-s" }
+            end
+          elseif vim.env.ZELLIJ and vim.env.ZELLIJ ~= "" then
+            cmd = { "zellij", "action", "launch-or-focus-plugin", "zellij:session-manager", "--floating" }
+          else
+            vim.notify("Open Neovim inside tmux or Zellij to manage sessions.", vim.log.levels.INFO)
+            return
+          end
+          vim.system(cmd, { text = true }, vim.schedule_wrap(function(result)
+            if result.code ~= 0 then
+              vim.notify("Session manager: " .. (result.stderr or ""), vim.log.levels.WARN)
+            end
+          end))
+        end
+      '';
+    }
     ];
-         }
+}
