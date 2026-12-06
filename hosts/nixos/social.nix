@@ -11,7 +11,7 @@
   config = {
     my.apps.social = {
       enable = true;
-      discord.enable = true;
+      discord.enable = false;
       telegram.enable = true;
       signal.enable = true;
     };
