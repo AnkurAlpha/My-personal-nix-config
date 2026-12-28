@@ -108,7 +108,7 @@ in
                 },
                 ui = { suggestion = { fg = "#808080", ctermfg = 244, italic = false } },
                 server = {
-                    auto_start = true,
+                    auto_start = false,
                     auto_stop = false,
                 },
         })
