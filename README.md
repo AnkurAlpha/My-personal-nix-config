@@ -438,7 +438,7 @@ Repository map and important module owners (H = `hosts/nixos/`, S = `modules/sys
 | `H:fimloom.nix`, `H:fimloom-model-setup.sh` | Local CUDA Ollama and checksum-verified Qwen FIM model import; laptop only |
 | `H:dev-environments.nix`; `modules/development/`; HM `development-environments.nix` | Plain shell settings, devShell outputs and `nix-dev`; default helper path follows account |
 | `home/ankur/{home,fish,git,gpg,fonts,theme,zellij,trash-cleanup}.nix`; `shell/` | HM root, Fish/Starship/Fastfetch, dynamic Git identity, agent, fonts/themes, multiplexer, existing daily trash policy |
-| `home/ankur/applications/neovim/` | Nixvim options/keymaps/theme/plugins/LSP/completion/dashboard/statusline/snippets/web extras; locked sources; FIMLoom enabled on laptop via upstream Nix overlay |
+| `home/ankur/applications/neovim/` | Nixvim options/keymaps/theme/plugins/LSP/completion/dashboard/statusline/snippets/web extras; locked sources; FIMLoom enabled on laptop via its standalone Nix package |
 | `hosts/garuda/home.nix`; `modules/home/` | Explicit personal standalone HM output; small shared/OS modules, activation history unknown |
 | `modules/development.nix` | Legacy `mySystem.development`, not actively imported; preserved, not a second app owner |
 | `assets/`; `home/ankur/themes/` | SDDM background, Sweet cursor and Kvantum assets |
@@ -684,20 +684,43 @@ host; they do not migrate existing personal data.
 
 ### FIMLoom: local NVIDIA-powered code completion
 
-The original laptop installs FIMLoom as `pkgs.vimPlugins.fimloom-nvim` from
-the upstream Nix overlay, pinned in `flake.lock` and built against the system
-Nixpkgs. This is a Nix-managed package, not an imperative plugin-manager
-checkout; it does not imply that FIMLoom has been merged into upstream Nixpkgs.
+The original laptop consumes the standalone derivation exported by FIMLoom as
+`fimloom.packages.x86_64-linux.fimloom-nvim`, pinned in `flake.lock` and built
+against the same Nixpkgs revision as the system. It is exposed as
+`nix build .#fimloom-nvim` so the package can be built independently of the
+editor and Ollama. Nixvim only loads this packaged derivation on its runtimepath;
+no native Nixvim FIMLoom module, overlay, or accepted upstream Nixpkgs PR is
+required. There is no imperative plugin-manager checkout.
 The systemd Ollama service uses `pkgs.ollama-cuda` for the RTX 5050 Laptop GPU
 (the AMD iGPU remains the desktop GPU). It listens only on
 `127.0.0.1:11434`. Neovim never starts or stops a second Ollama daemon.
 
-On the existing laptop, from a clean worktree:
+On the existing laptop, from a clean worktree, test the package independently:
 
 ```sh
 cd ~/nixos-config
 git pull --ff-only
-nix build .#nixosConfigurations.nixos.config.system.build.toplevel --no-link --no-update-lock-file
+nix build .#fimloom-nvim --no-link --no-update-lock-file
+```
+
+Then build the full system. CUDA dependencies are large. If the NVIDIA
+fetcher repeatedly disconnects, use the signed [NixOS CUDA binary cache](https://wiki.nixos.org/wiki/CUDA)
+for this build, retaining the normal cache too. The root invocation lets the
+Nix daemon accept the extra cache and public key for this command without
+persistently trusting a new substituter:
+
+```sh
+sudo nix build .#nixosConfigurations.nixos.config.system.build.toplevel \
+  --no-link --no-update-lock-file \
+  --extra-substituters https://cache.nixos-cuda.org \
+  --extra-trusted-public-keys cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M=
+```
+
+The cache can only substitute matching store paths, so a cache miss can still
+require NVIDIA downloads. For the reported `libcublas` archive interruption,
+see the resumable fallback below. After the full build succeeds:
+
+```sh
 sudo nixos-rebuild switch --flake .#nixos
 fimloom-model-setup
 ```
@@ -738,6 +761,45 @@ NVIDIA GPU; actual full offload depends on available VRAM. To disable the
 laptop integration, set `my.localAI.fimloom.enable = false;` in a host module
 and rebuild. Host-matched live ISOs omit the laptop's AI packages/service when
 rebinding to the live account. Garuda Home Manager and other hosts are unchanged.
+
+### Recovery: interrupted CUDA source download
+
+If the full build still fails while fetching the exact pinned `libcublas`
+12.9.1.4 archive, resume it outside the Nix builder using the NVIDIA URL
+from the error and register it as a flat SHA-256 fixed-output source:
+
+```sh
+bash
+mkdir -p "$HOME/.cache/fimloom-cuda"
+cd "$HOME/.cache/fimloom-cuda"
+archive=libcublas-linux-x86_64-12.9.1.4-archive.tar.xz
+curl --fail --location --continue-at - --connect-timeout 30 \
+  --output "$archive" \
+  "https://developer.download.nvidia.com/compute/cuda/redist/libcublas/linux-x86_64/$archive"
+```
+
+Re-run that same curl command after a connection interruption; it resumes
+from the bytes already downloaded instead of restarting. Only after curl
+succeeds, run:
+
+```sh
+actual=$(nix-store --add-fixed sha256 "$archive")
+expected=/nix/store/izv9ffnpqjnws18xczjg9fv0212xayyv-libcublas-linux-x86_64-12.9.1.4-archive.tar.xz
+if [ "$actual" = "$expected" ]; then
+  echo "Verified exact fixed-output store path: $actual"
+else
+  echo "Unexpected store path; do not proceed with this source." >&2
+fi
+exit
+```
+
+The expected path above comes from the build failure for this locked CUDA
+version. Nix computes the content-addressed path from the bytes and filename;
+it will only reuse the archive if the path matches the locked derivation.
+Do not change hashes or disable certificate/signature verification. Return to
+the config directory and rerun the full build with the same cache options. If
+a different archive fails, use its own exact URL, filename and expected path
+from the new error rather than reusing these values.
 
 ## Gaming and graphics
 
@@ -964,7 +1026,7 @@ audited tracked-source snapshot and builds into the Nix store. Use
 `bash scripts/build-iso.sh --profile my_nix_garuda_iso` from a committed candidate
 when you want an ISO file and checksum for VM or USB testing.
 
-Most editor inputs are ordinary Git repositories marked `flake = false`. FIMLoom is now a full flake input following the system Nixpkgs and exporting its package overlay. For a
+Most editor inputs are ordinary Git repositories marked `flake = false`. FIMLoom is now a full flake input following the system Nixpkgs and supplying its standalone package. For a
 new Git source, declare it the same way in `flake.nix`, pass it to the consuming
 module, and commit its lock entry. To move SmoothCursor or NeoMinimap, edit its
 declared commit or tag, run `nix flake update smoothcursor` or

@@ -46,12 +46,13 @@
         hosts = additionalHosts // { nixos = ankurLaptop; };
       };
       additionalHosts = import ./lib/hosts.nix { inherit nixpkgs home-manager; };
+      # Consume the project’s standalone Nix package, independent of any Nixpkgs/Nixvim PR.
+      fimloomPackage = fimloom.packages.x86_64-linux.fimloom-nvim;
       ankurLaptop = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
 
         modules = [
           ./hosts/nixos/configuration.nix
-          { nixpkgs.overlays = [ fimloom.overlays.default ]; }
 
           home-manager.nixosModules.home-manager
 
@@ -62,6 +63,7 @@
             # Nixvim extends Home Manager with programs.nixvim.
             home-manager.sharedModules = [ nixvim.homeModules.nixvim ./home/ankur/hyprland/nwg-bar.nix ];
             home-manager.extraSpecialArgs = {
+                inherit fimloomPackage;
                 smoothcursorSrc = smoothcursor;
                 neominimapSrc = neominimap;
                 nvimEmmetSrc = nvimEmmet;
@@ -75,7 +77,12 @@
       };
     in
     {
-      checks.x86_64-linux.fimloom-laptop = import ./tests/fimloom.nix { laptop = ankurLaptop; };
+      # Also expose the standalone derivation for an independent package build.
+      packages.x86_64-linux.fimloom-nvim = fimloomPackage;
+      checks.x86_64-linux.fimloom-laptop = import ./tests/fimloom.nix {
+        laptop = ankurLaptop;
+        inherit fimloomPackage;
+      };
       checks.x86_64-linux.username-flow = import ./tests/username-flow.nix {
         inherit nixpkgs; laptop = ankurLaptop;
       };

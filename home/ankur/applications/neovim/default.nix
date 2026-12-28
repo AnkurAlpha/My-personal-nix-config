@@ -1,4 +1,4 @@
-{ lib, pkgs, osConfig, config, smoothcursorSrc, neominimapSrc, nvimEmmetSrc, vimReactSnippetsSrc, ... }:
+{ lib, pkgs, osConfig, config, fimloomPackage, smoothcursorSrc, neominimapSrc, nvimEmmetSrc, vimReactSnippetsSrc, ... }:
 let
 active = osConfig.my.apps.development.enable && osConfig.my.apps.development.neovim.enable;
 fim = config.my.neovim.fimloom;
@@ -18,7 +18,7 @@ in
         enable = lib.mkOption {
             type = lib.types.bool;
             default = false;
-            description = "Install FIMLoom from the Nixpkgs overlay and enable inline completion.";
+            description = "Install the standalone FIMLoom Nix package and enable inline completion.";
         };
         model = lib.mkOption {
             type = lib.types.str;
@@ -44,8 +44,10 @@ in
 
             extraPackages = with pkgs; [ ripgrep fd git curl ];
 
+            # Nixvim only loads the already-packaged derivation onto runtimepath.
+            # No Nixvim FIMLoom module or Nixpkgs plugin-set entry is required.
             extraPlugins =
-                (lib.optionals fim.enable [ pkgs.vimPlugins.fimloom-nvim ])
+                (lib.optionals fim.enable [ fimloomPackage ])
                 ++ [ smoothcursorPlugin neoMinimapPlugin ];
             # Control suggestions, not the systemd-owned Ollama service.
             keymaps = lib.optionals fim.enable [
