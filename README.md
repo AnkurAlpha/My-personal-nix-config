@@ -738,7 +738,7 @@ allow additional disk space. No model is downloaded during Nix evaluation or
 activation, and no unrelated Ollama models are removed.
 
 Open a new `nvim` session. Suggestions are enabled automatically with 250 ms
-debounce and 64 maximum generated tokens. The existing normal-mode
+debounce and 32 maximum generated tokens. The existing normal-mode
 `<leader>i` and `<leader>I` bindings enable and disable suggestions respectively.
 Accept a suggestion with Tab; dismiss with Ctrl+]; use `:FIMLoom complete` for
 a manual request. The model tag is `qwen2.5-coder:7b-fimloom`, not the standard
