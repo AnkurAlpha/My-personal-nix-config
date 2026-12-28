@@ -28,6 +28,7 @@
     ./media.nix
     ./social.nix
       ./gpu.nix # Include the results of the hardware scan.
+      ./fimloom.nix
       ./virtualization.nix
       ../../modules/system/virtualization.nix
       ./multi-host.nix

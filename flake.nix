@@ -11,7 +11,7 @@
     # The repository itself is pinned in flake.lock (no mutable local checkout).
     fimloom = {
       url = "git+https://github.com/AnkurAlpha/fimloom.nvim";
-      flake = false;
+      inputs.nixpkgs.follows = "nixpkgs";
     };
 
     home-manager = {
@@ -51,6 +51,7 @@
 
         modules = [
           ./hosts/nixos/configuration.nix
+          { nixpkgs.overlays = [ fimloom.overlays.default ]; }
 
           home-manager.nixosModules.home-manager
 
@@ -61,7 +62,6 @@
             # Nixvim extends Home Manager with programs.nixvim.
             home-manager.sharedModules = [ nixvim.homeModules.nixvim ./home/ankur/hyprland/nwg-bar.nix ];
             home-manager.extraSpecialArgs = {
-                fimloomSrc = fimloom;
                 smoothcursorSrc = smoothcursor;
                 neominimapSrc = neominimap;
                 nvimEmmetSrc = nvimEmmet;
@@ -75,6 +75,7 @@
       };
     in
     {
+      checks.x86_64-linux.fimloom-laptop = import ./tests/fimloom.nix { laptop = ankurLaptop; };
       checks.x86_64-linux.username-flow = import ./tests/username-flow.nix {
         inherit nixpkgs; laptop = ankurLaptop;
       };

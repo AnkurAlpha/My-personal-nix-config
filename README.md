@@ -435,9 +435,10 @@ Repository map and important module owners (H = `hosts/nixos/`, S = `modules/sys
 | `H:security-privacy.nix`; `S:security-privacy.nix` | Optional AppArmor/audit/Fail2ban/firewall/SSH hardening/secret tools; off; avoid duplicate GPG agents |
 | `H:multi-host.nix`; `S:multi-host.nix`; `S:nix-fleet.sh` | Host list, ISO helper and this manual; account-relative paths |
 | `H:nixos-updates.nix`, `S:nixos-updates.nix`, `S:nix-update-safe.sh` | On-demand flake updates, build-only validation, and explicit FIMLoom updates |
+| `H:fimloom.nix`, `H:fimloom-model-setup.sh` | Local CUDA Ollama and checksum-verified Qwen FIM model import; laptop only |
 | `H:dev-environments.nix`; `modules/development/`; HM `development-environments.nix` | Plain shell settings, devShell outputs and `nix-dev`; default helper path follows account |
 | `home/ankur/{home,fish,git,gpg,fonts,theme,zellij,trash-cleanup}.nix`; `shell/` | HM root, Fish/Starship/Fastfetch, dynamic Git identity, agent, fonts/themes, multiplexer, existing daily trash policy |
-| `home/ankur/applications/neovim/` | Nixvim options/keymaps/theme/plugins/LSP/completion/dashboard/statusline/snippets/web extras; locked sources, optional FIMLoom off by default |
+| `home/ankur/applications/neovim/` | Nixvim options/keymaps/theme/plugins/LSP/completion/dashboard/statusline/snippets/web extras; locked sources; FIMLoom enabled on laptop via upstream Nix overlay |
 | `hosts/garuda/home.nix`; `modules/home/` | Explicit personal standalone HM output; small shared/OS modules, activation history unknown |
 | `modules/development.nix` | Legacy `mySystem.development`, not actively imported; preserved, not a second app owner |
 | `assets/`; `home/ankur/themes/` | SDDM background, Sweet cursor and Kvantum assets |
@@ -672,7 +673,7 @@ settings. Prior historical `elarun` recovery notes do not describe today's selec
 | Night light | `hyprland/hyprsunset.nix` | HM user service, 4000K 07:30 and 3000K 19:00 |
 | Wallpaper/dock | `hyprland/wpaperd/config.toml`, `default.nix`, dock CSS | Generated path is selected home + `custom_wallpapers/photos`; personal images are not backed up by Git |
 | Zellij | `zellij.nix`, `zellij/config.kdl` | Super+Enter needs Kitty/Fish/Zellij enabled; config file is the multiplexer source |
-| Nixvim | `applications/neovim/` | Nix-managed plugin/LSP/completion, Alpha/Eviline, snippets/Emmet/React; `:checkhealth` / `:LspInfo`; optional FIMLoom off until enabled |
+| Nixvim | `applications/neovim/` | Nix-managed plugin/LSP/completion, Alpha/Eviline, snippets/Emmet/React; `:checkhealth` / `:LspInfo`; FIMLoom enabled on the laptop; see below |
 
 Fish's system login shell remains independently configured. Direnv/nix-direnv and
 trash cleanup have separate owners. No active Fish plugin manager is declared.
@@ -680,6 +681,63 @@ HM can refuse a conflicting unmanaged home file: back up that specific file and
 move it aside deliberately, not all of `~/.config`. Generated files are not the
 place to make persistent edits. Shared identity metadata changes paths for a new
 host; they do not migrate existing personal data.
+
+### FIMLoom: local NVIDIA-powered code completion
+
+The original laptop installs FIMLoom as `pkgs.vimPlugins.fimloom-nvim` from
+the upstream Nix overlay, pinned in `flake.lock` and built against the system
+Nixpkgs. This is a Nix-managed package, not an imperative plugin-manager
+checkout; it does not imply that FIMLoom has been merged into upstream Nixpkgs.
+The systemd Ollama service uses `pkgs.ollama-cuda` for the RTX 5050 Laptop GPU
+(the AMD iGPU remains the desktop GPU). It listens only on
+`127.0.0.1:11434`. Neovim never starts or stops a second Ollama daemon.
+
+On the existing laptop, from a clean worktree:
+
+```sh
+cd ~/nixos-config
+git pull --ff-only
+nix build .#nixosConfigurations.nixos.config.system.build.toplevel --no-link --no-update-lock-file
+sudo nixos-rebuild switch --flake .#nixos
+fimloom-model-setup
+```
+
+The last command is a one-time model import, run as your normal user after the
+switch. It uses the exact FIMLoom README recommendation: the base
+`qwen2.5-coder-7b-q4_k_m.gguf` (~4.36 GiB) with a SHA-256 check, an 8192-token
+context and Qwen's suffix-aware FIM template. It reuses the existing GGUF at
+`~/.local/share/fimloom/models/qwen2.5-coder-7b-q4_k_m.gguf` or downloads it with
+resume support. To use a verified GGUF at another location, run
+`fimloom-model-setup /path/to/qwen2.5-coder-7b-q4_k_m.gguf`. If the temporary
+download fails its checksum, remove just the corresponding `.part` file and
+retry. Ollama stores its own imported model layer under its service state, so
+allow additional disk space. No model is downloaded during Nix evaluation or
+activation, and no unrelated Ollama models are removed.
+
+Open a new `nvim` session. Suggestions are enabled automatically with 250 ms
+debounce and 128 maximum generated tokens. The existing normal-mode
+`<leader>i` and `<leader>I` bindings enable and disable suggestions respectively.
+Accept a suggestion with Tab; dismiss with Ctrl+]; use `:FIMLoom complete` for
+a manual request. The model tag is `qwen2.5-coder:7b-fimloom`, not the standard
+chat-oriented Ollama tag.
+
+Check the actual backend and GPU after triggering a completion:
+
+```sh
+systemctl status ollama --no-pager
+ollama list
+ollama ps
+nvidia-smi
+```
+
+Inside Neovim, run `:FIMLoom status` and `:checkhealth fimloom`. In
+`ollama ps`, look for GPU allocation (ideally 100% GPU); if some layers run on
+CPU, check free VRAM and the service logs with
+`journalctl -u ollama -b --no-pager`. The CUDA package selects the dedicated
+NVIDIA GPU; actual full offload depends on available VRAM. To disable the
+laptop integration, set `my.localAI.fimloom.enable = false;` in a host module
+and rebuild. Host-matched live ISOs omit the laptop's AI packages/service when
+rebinding to the live account. Garuda Home Manager and other hosts are unchanged.
 
 ## Gaming and graphics
 
@@ -906,7 +964,7 @@ audited tracked-source snapshot and builds into the Nix store. Use
 `bash scripts/build-iso.sh --profile my_nix_garuda_iso` from a committed candidate
 when you want an ISO file and checksum for VM or USB testing.
 
-The editor inputs are ordinary Git repositories marked `flake = false`. For a
+Most editor inputs are ordinary Git repositories marked `flake = false`. FIMLoom is now a full flake input following the system Nixpkgs and exporting its package overlay. For a
 new Git source, declare it the same way in `flake.nix`, pass it to the consuming
 module, and commit its lock entry. To move SmoothCursor or NeoMinimap, edit its
 declared commit or tag, run `nix flake update smoothcursor` or

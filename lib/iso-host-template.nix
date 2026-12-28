@@ -19,6 +19,10 @@ let
           git.email = lib.mkForce "";
         };
       }
+      # A host-matched installer exports desktop/apps, not the laptop's AI backend.
+      (lib.optionalAttrs (lib.hasAttrByPath [ "my" "localAI" "fimloom" "enable" ] host.options) {
+        my.localAI.fimloom.enable = lib.mkForce false;
+      })
       (lib.optionalAttrs (lib.hasAttrByPath [ "my" "machine" "username" ] host.options) {
         my.machine.username = lib.mkForce cfg.liveUsername;
       })
