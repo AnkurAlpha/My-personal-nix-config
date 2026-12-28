@@ -68,7 +68,7 @@ in
                             debounce_ms = 250,
                             trim_trailing_blank_lines = true,
                             preserve_matching_prefix = true,
-                            generation = { max_tokens = 128, temperature = 0.0 },
+                            generation = { max_tokens = 64, temperature = 0.0 },
                         },
                         ui = { suggestion = { fg = "#808080", ctermfg = 244, italic = false } },
                         server = {
