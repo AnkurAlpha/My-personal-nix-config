@@ -1,0 +1,39 @@
+name: Audit network helper and FIMLoom update
+on:
+  push:
+    branches:
+      - audit/network-helper-exit-20261231
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+        with:
+          enable_kvm: false
+          set_as_trusted_user: false
+      - name: Update the FIMLoom lock candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          nix flake update fimloom
+          python3 - <<'PY'
+          import json
+          with open("flake.lock") as file:
+              data = json.load(file)
+          node = data["nodes"][data["root"]]["inputs"]["fimloom"]
+          revision = data["nodes"][node]["locked"]["rev"]
+          assert revision == "baaccc7960f5ca17429832df00402bc95faf7e62", revision
+          print("FIMLoom candidate:", revision)
+          PY
+      - name: Run repository checks
+        run: bash scripts/check.sh
+      - name: Check all flake outputs
+        run: nix flake check --no-update-lock-file --print-build-logs
+      - name: Evaluate the laptop system
+        run: nix eval --raw --no-update-lock-file .#nixosConfigurations.nixos.config.system.build.toplevel.drvPath

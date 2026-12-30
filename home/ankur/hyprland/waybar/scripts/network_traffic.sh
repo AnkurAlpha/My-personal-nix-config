@@ -39,25 +39,25 @@ exit_err() {
     json_escape "$1" text_json
     json_escape "$2" tooltip_json
     printf '{"text": "⚠ %s", "tooltip": "%s", "class": "error"}\n' "$text_json" "$tooltip_json"
-    exit 1
+    exit "${3:-1}"
 }
 
 while getopts ':t:' opt; do
     case "$opt" in
     t) isecs=$OPTARG ;;
-    *) exit_err 'Invalid option' 'Usage: network_traffic.sh [-tPOLLING_INTERVAL] [NETWORK_INTERFACE...]' ;;
+    *) exit_err 'Invalid option' 'Usage: network_traffic.sh [-tPOLLING_INTERVAL] [NETWORK_INTERFACE...]' 2 ;;
     esac
 done
 shift "$((OPTIND - 1))"
 
-[[ $isecs =~ ^[1-9][0-9]{0,8}$ ]] || exit_err 'Invalid interval' 'Polling interval must be a positive integer (seconds)'
-[[ $rate_max =~ ^[1-9][0-9]{0,14}$ ]] || exit_err 'Invalid rate_max' 'rate_max must be a positive integer (bytes/s)'
+[[ $isecs =~ ^[1-9][0-9]{0,8}$ ]] || exit_err 'Invalid interval' 'Polling interval must be a positive integer (seconds)' 2
+[[ $rate_max =~ ^[1-9][0-9]{0,14}$ ]] || exit_err 'Invalid rate_max' 'rate_max must be a positive integer (bytes/s)' 2
 
 # Exact names, including names containing dots or hyphens. An explicitly
 # requested interface may be absent at startup and appear later (hot-plug).
 declare -A requested=() prev_rx=() prev_tx=() prev_index=() seen=()
 for iface in "$@"; do
-    [[ -n $iface && $iface != *[[:space:]/:]* ]] || exit_err 'Invalid interface' 'Invalid network interface name'
+    [[ -n $iface && $iface != *[[:space:]/:]* ]] || exit_err 'Invalid interface' 'Invalid network interface name' 2
     requested["$iface"]=1
 done
 
