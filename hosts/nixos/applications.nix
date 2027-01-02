@@ -24,6 +24,7 @@
       mpv.enable = true;
       vlc.enable = false;
       obs.enable = true;
+      kdenlive.enable = true;
       blender.enable = false;
       inkscape.enable = false;
     };
