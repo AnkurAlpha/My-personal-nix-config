@@ -1,0 +1,100 @@
+name: Kdenlive configuration audit
+
+on:
+  push:
+    branches: [audit/kdenlive-20270102]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+        with:
+          enable_kvm: false
+          set_as_trusted_user: false
+      - name: Restore exact proposed source tree
+        run: |
+          git rm -q .github/workflows/kdenlive-audit.yml
+          test "$(git write-tree)" = "5b0cf54a5a05eec3eb7d00c10dacf387515ffc11"
+      - name: Replicate the existing local FIMLoom lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          nix flake update fimloom
+          python3 - <<'PY'
+          import json
+          import subprocess
+          with open("flake.lock") as f:
+              after = json.load(f)
+          before = json.loads(subprocess.check_output(["git", "show", "HEAD:flake.lock"], text=True))
+          name = after["nodes"][after["root"]]["inputs"]["fimloom"]
+          expected = {
+              "rev": "aca36228e2528a6ed10dc9470ee866b626f1881b",
+              "narHash": "sha256-vAuK02hWazU++igzsu1YOyX6MhuuoK9X6wZmpcmqU9A=",
+              "lastModified": 1798878920,
+              "revCount": 28,
+          }
+          for key, value in expected.items():
+              assert after["nodes"][name]["locked"][key] == value, key
+          before["nodes"][name]["locked"] = after["nodes"][name]["locked"]
+          assert before == after, "Unexpected non-FIMLoom lock changes"
+          print("Existing local FIMLoom lock reproduced:", expected["rev"])
+          PY
+      - name: Verify Kdenlive selection and disable switches
+        run: |
+          nix eval --json --impure --expr '
+            let
+              flake = builtins.getFlake (toString ./.);
+              laptop = flake.nixosConfigurations.nixos;
+              pkgs = laptop.pkgs;
+              cfg = laptop.config;
+              findKdenlive = c:
+                builtins.any
+                  (p: (p.drvPath or null) == pkgs.kdePackages.kdenlive.drvPath)
+                  c.home-manager.users.${c.my.user.name}.home.packages;
+              appDisabled = (laptop.extendModules {
+                modules = [ ({ lib, ... }: {
+                  my.apps.multimedia.kdenlive.enable = lib.mkForce false;
+                }) ];
+              }).config;
+              groupDisabled = (laptop.extendModules {
+                modules = [ ({ lib, ... }: {
+                  my.apps.multimedia.enable = lib.mkForce false;
+                }) ];
+              }).config;
+            in
+              assert cfg.my.apps.multimedia.enable;
+              assert cfg.my.apps.multimedia.kdenlive.enable;
+              assert findKdenlive cfg;
+              assert !findKdenlive appDisabled;
+              assert !findKdenlive groupDisabled;
+              {
+                kdenlive = pkgs.kdePackages.kdenlive.name;
+                fimloom = flake.inputs.fimloom.packages.x86_64-linux.fimloom-nvim.version;
+              }
+          '
+      - name: Build and smoke-test Kdenlive
+        shell: bash
+        run: |
+          set -euo pipefail
+          kdenlive_path="$(nix build --no-link --print-out-paths --print-build-logs --impure --expr '
+            let flake = builtins.getFlake (toString ./.);
+            in flake.nixosConfigurations.nixos.pkgs.kdePackages.kdenlive
+          ')"
+          mkdir -p "$RUNNER_TEMP/kdenlive-home" "$RUNNER_TEMP/kdenlive-runtime"
+          chmod 700 "$RUNNER_TEMP/kdenlive-runtime"
+          HOME="$RUNNER_TEMP/kdenlive-home" XDG_RUNTIME_DIR="$RUNNER_TEMP/kdenlive-runtime" \
+            QT_QPA_PLATFORM=offscreen "$kdenlive_path/bin/kdenlive" --version
+      - name: Run repository checks
+        run: bash scripts/check.sh
+      - name: Build declared flake checks
+        run: nix flake check --no-update-lock-file --print-build-logs
+      - name: Evaluate laptop system
+        run: nix eval --raw --no-update-lock-file .#nixosConfigurations.nixos.config.system.build.toplevel.drvPath
